@@ -1,0 +1,5 @@
+armv7l
+dbus
+godbus
+msgpack
+vmihailenco

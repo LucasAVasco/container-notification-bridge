@@ -1,0 +1,14 @@
+{
+  "ignorePaths": ["go.mod", "go.sum"],
+  "dictionaryDefinitions": [
+    {
+      "name": "contributors",
+      "path": "./.cspell/contributors.txt"
+    },
+    {
+      "name": "words",
+      "path": "./.cspell/words.txt"
+    }
+  ],
+  "dictionaries": ["contributors", "words"]
+}
