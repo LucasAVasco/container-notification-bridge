@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/LucasAVasco/container-notification-bridge/bridge"
 	"github.com/LucasAVasco/container-notification-bridge/freedesktop"
@@ -25,7 +26,17 @@ func RunService() error {
 
 	// Cleanup if exists
 	if _, err := os.Stat(socketPath); err == nil {
-		err := os.Remove(socketPath)
+		// Check if there is a process using the socket
+		thereIsProcess, err := isThereProcessUsingSocket(socketPath)
+		if err != nil {
+			return fmt.Errorf("failed to check if there is a process using the socket: %w", err)
+		}
+		if thereIsProcess {
+			return fmt.Errorf("there is a process using the socket: %s", socketPath)
+		}
+
+		// Delete the socket, so it can be recreated
+		err = os.Remove(socketPath)
 		if err != nil {
 			return fmt.Errorf("can not remove socket file: %w", err)
 		}
@@ -81,6 +92,66 @@ func RunService() error {
 			}
 		}()
 	}
+}
+
+// isThereProcessUsingSocket checks if there is a process using the socket at the given path
+func isThereProcessUsingSocket(socketPath string) (bool, error) {
+	// Read /proc/net/unix to find the internal kernel inode for this path
+	data, err := os.ReadFile("/proc/net/unix")
+	if err != nil {
+		return false, fmt.Errorf("failed to read /proc/net/unix: %w", err)
+	}
+
+	var kernelInode string
+	lines := strings.SplitSeq(string(data), "\n")
+	for line := range lines {
+		// The last column contains the path. We check if it matches our socketPath.
+		if strings.HasSuffix(line, " "+socketPath) {
+			fields := strings.Fields(line)
+			if len(fields) >= 7 {
+				// The 7th column is the Inode used by the kernel for this connection
+				kernelInode = fields[6]
+				break
+			}
+		}
+	}
+
+	// If the path is not in /proc/net/unix, no process is actively listening
+	if kernelInode == "" {
+		return false, nil
+	}
+
+	// Search for this specific inode in all running processes
+	targetLink := fmt.Sprintf("socket:[%s]", kernelInode)
+	processes, err := filepath.Glob("/proc/[0-9]*")
+	if err != nil {
+		return false, fmt.Errorf("failed to list processes: %w", err)
+	}
+
+	for _, proc := range processes {
+		fdPath := filepath.Join(proc, "fd")
+		fds, err := os.ReadDir(fdPath)
+		if err != nil {
+			// Process might have exited or permission denied
+			continue
+		}
+
+		for _, fd := range fds {
+			// Path to the link '/proc/[pid]/fd/[fd]'
+			linkPath := filepath.Join(filepath.Join(fdPath, fd.Name()))
+			link, err := os.Readlink(linkPath)
+			if err != nil {
+				continue
+			}
+
+			if link == targetLink {
+				// Match found: at least one process is holding this socket
+				return true, nil
+			}
+		}
+	}
+
+	return false, nil
 }
 
 // handleConnection establishes a connection handler for a newly accepted container connection,
