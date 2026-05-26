@@ -16,6 +16,6 @@ build() {
 
 mkdir -p build
 
-for arch in amd64,amd64 arm,armv7l arm64,aarch64; do # cSpell:words armv7l
+for arch in amd64,x86_64 arm,armv7l arm64,aarch64; do # cSpell:words armv7l
 	build "${arch%%,*}" "./build/container-notification-bridge-${arch##*,}"
 done
